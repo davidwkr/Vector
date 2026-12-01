@@ -7,7 +7,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_subdirectory(${VECTOR_ROOT}/native native)
 
-add_library(${PROJECT_NAME} SHARED module.cpp ipc_bridge.cpp)
+# atexit_hide.cpp provides a hidden, module-local __cxa_atexit so this library's static
+# destructors never enter libc's global __atexit table (see the file header for the tell
+# this removes). It must be part of this SHARED object so the hidden symbol satisfies the
+# __cxa_atexit references emitted for every statically linked translation unit here.
+add_library(${PROJECT_NAME} SHARED module.cpp ipc_bridge.cpp atexit_hide.cpp)
 target_include_directories(${PROJECT_NAME} PUBLIC include)
 
 target_link_libraries(${PROJECT_NAME} native log)
