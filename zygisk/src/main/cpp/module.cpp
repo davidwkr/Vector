@@ -294,6 +294,16 @@ void VectorModule::preAppSpecialize(zygisk::AppSpecializeArgs *args) {
     // Child Zygotes are specialized zygotes for apps like WebView and are not targets.
     if (args->is_child_zygote && *args->is_child_zygote) {
         LOGD("Skipping injection for '{}': is a child zygote.", nice_name_str.get());
+        // On Android 13+ a child / app-zygote is forked into a fresh init-derived mount
+        // namespace, so it — and every isolated process it later forks — inherits the daemon's
+        // dex2oat bind-mounts (their mount root is under this module's own dir) that the regular
+        // app namespace never received. We do not inject here, but we still ask the Zygisk host
+        // to run its denylist unmount on this process so those module mounts are not left
+        // visible to anything reading /proc/self/mountinfo from inside the sandbox.
+        // FORCE_DENYLIST_UNMOUNT must be requested from preAppSpecialize: the host performs the
+        // unmount after the child has unshared its namespace but before it drops CAP_SYS_ADMIN,
+        // which is the one window a module cannot reach on its own.
+        api_->setOption(zygisk::FORCE_DENYLIST_UNMOUNT);
         return;
     }
 
@@ -304,6 +314,12 @@ void VectorModule::preAppSpecialize(zygisk::AppSpecializeArgs *args) {
         app_id == SHARED_RELRO_UID) {
         LOGV("Skipping injection for '{}': is an isolated process (UID: {}).", nice_name_str.get(),
              app_id);
+        // Same reasoning as the child-zygote branch: an isolated / app-zygote process on
+        // Android 13+ runs in a fresh init-derived namespace that inherits the dex2oat
+        // bind-mounts. Have the host unmount this module's files here so they are not exposed
+        // inside the sandbox (the detector read them straight out of an isolated process's
+        // mountinfo). The process is not injected either way.
+        api_->setOption(zygisk::FORCE_DENYLIST_UNMOUNT);
         return;
     }
 
